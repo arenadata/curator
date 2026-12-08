@@ -21,6 +21,7 @@ package org.apache.curator.framework.imps;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Queues;
@@ -28,6 +29,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -324,6 +328,36 @@ public class TestFrameworkBackground extends BaseClassForTests {
         client.close();
 
         assertTrue(enumerateThreads().noneMatch(t -> t.getName().contains("SafeNotifyService")));
+    }
+
+    @Test
+    public void testCloseInterruptsInternalWorkersOnCallingThread() throws Exception {
+        // Force the initial operation onto the background retry queue.
+        server.stop();
+        ConcurrentMap<Thread, Thread> interruptedBy = new ConcurrentHashMap<>();
+        CompletableFuture<Thread> backgroundWorker = new CompletableFuture<>();
+        AtomicReference<Thread> runSafeWorker = new AtomicReference<>();
+        try (CuratorFramework client = CuratorFrameworkFactory.builder()
+                .connectString(server.getConnectString())
+                .retryPolicy(new RetryOneTime(1))
+                .threadFactory(task -> new Thread(task) {
+                    @Override
+                    public void interrupt() {
+                        interruptedBy.putIfAbsent(this, Thread.currentThread());
+                        super.interrupt();
+                    }
+                })
+                .build()) {
+            ((CuratorFrameworkImpl) client).debugListener =
+                    operation -> backgroundWorker.complete(Thread.currentThread());
+            client.start();
+            client.checkExists().inBackground().forPath("/");
+            backgroundWorker.get(new Timing().forWaiting().milliseconds(), TimeUnit.MILLISECONDS);
+            client.runSafe(() -> runSafeWorker.set(Thread.currentThread())).join();
+        }
+
+        assertSame(Thread.currentThread(), interruptedBy.get(backgroundWorker.join()));
+        assertSame(Thread.currentThread(), interruptedBy.get(runSafeWorker.get()));
     }
 
     @Test

@@ -407,16 +407,16 @@ public final class CuratorFrameworkImpl extends CuratorFrameworkBase {
     }
 
     /**
-     * Utility method to run the executor service shutdown in a background thread.
-     * This is in order to ensure we don't extend the wait time above maxCloseWaitMs by waiting on multiple
-     * executors to terminate.
+     * Interrupt executor workers on the calling thread, retaining its permission to modify threads.
+     * Await termination asynchronously so the waits for both executors can overlap and respect
+     * maxCloseWaitMs.
      *
      * @param service the ExecutorService to shut down.
-     * @return the future represents the job closing the executor service and waits on its termination.
+     * @return a future that completes after waiting for the executor to terminate.
      */
     private CompletableFuture<Void> shutdownAndAwaitTerminationAsync(final ExecutorService service) {
+        service.shutdownNow();
         return CompletableFuture.runAsync(() -> {
-            service.shutdownNow();
             try {
                 service.awaitTermination(maxCloseWaitMs, TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
