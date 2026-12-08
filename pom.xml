@@ -31,7 +31,7 @@
 
     <groupId>org.apache.curator</groupId>
     <artifactId>apache-curator</artifactId>
-    <version>5.9.0.3-4.5.0-2</version>
+    <version>5.9.0.3-4.5.0-3</version>
     <packaging>pom</packaging>
 
     <name>Apache Curator</name>
